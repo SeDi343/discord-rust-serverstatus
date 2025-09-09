@@ -177,6 +177,7 @@ async def _init_command_wipe_response(interaction: Interaction):
     # Respond in the console that the command has been ran
     print(f"> {interaction.guild} : {interaction.user} used the wipe command.")
 
+    now = datetime.datetime.now()
     today = datetime.date.today()
 
     # Move to the first day of the next month
@@ -187,23 +188,28 @@ async def _init_command_wipe_response(interaction: Interaction):
 
     # Calculate the first Thursday of next month
     days_until_thursday = (3 - next_month.weekday()) % 7
-    first_thursday = next_month + datetime.timedelta(days=days_until_thursday)
+    next_first_thursday = next_month + datetime.timedelta(days=days_until_thursday)
 
     # Calculate the first Thursday of this month
     this_month = datetime.date(today.year, today.month, 1)
     days_until_this_thursday = (3 - this_month.weekday()) % 7
     this_first_thursday = this_month + datetime.timedelta(days=days_until_this_thursday)
 
-    if today == this_first_thursday:
-        await interaction.response.send_message("\n".join([
-            f"Hey {interaction.user.mention},",
-            f"der nächste Force Wipe ist am {this_first_thursday.strftime('%d.%m.%Y')} ~ 20:00 Uhr",
-            f"the next force wipe is on {this_first_thursday.strftime('%d.%m.%Y')} ~ 08:00 PM"]))
+    # Today is the first Thursday and it is after 20:00 -> Next Month
+    if today == this_first_thursday and now.hour >= now.hour >= 20:
+        target = next_first_thursday
+    # We are before or today is the first Thursday before 20:00 -> This Month
+    elif today <= this_first_thursday and not (today == this_first_thursday and now.hour >= 20):
+        target = this_first_thursday
+    # Any other Scenario -> Next Month
     else:
-        await interaction.response.send_message("\n".join([
-            f"Hey {interaction.user.mention},",
-            f"der nächste Force Wipe ist am {first_thursday.strftime('%d.%m.%Y')} ~ 20:00 Uhr",
-            f"the next force wipe is on {first_thursday.strftime('%d.%m.%Y')} ~ 08:00 PM"]))
+        target = next_first_thursday
+
+    # Print Message
+    await interaction.response.send_message("\n".join([
+        f"Hey {interaction.user.mention},",
+        f"der nächste Force Wipe ist am {target.strftime('%d.%m.%Y')} ~ 20:00 Uhr",
+        f"the next force wipe is on {target.strftime('%d.%m.%Y')} ~ 08:00 PM"]))
 
 @statusloop.before_loop
 async def statusloop_before_loop():
