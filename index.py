@@ -12,6 +12,10 @@ from discord.ext import tasks
 
 debug = False
 
+WIPE_HOUR = 20
+WIPE_MINUTE = 0
+
+
 #########################################################################################
 # Requirements for Discord Bot
 #########################################################################################
@@ -172,44 +176,59 @@ async def _init_command_donation_response(interaction: Interaction):
         await interaction.followup.send(f"Exception occured processing reddit. Please contact <@164129430766092289> when this happened.")
         return await interaction.channel.send(embed=console_create(traceback))
 
+def first_thursday(year: int, month: int) -> datetime.date:
+    d = datetime.date(year, month, 1)
+    # Monday=0 ... Thursday=3
+    offset = (3 - d.weekday()) % 7
+    return d + datetime.timedelta(days=offset)
+
+def month_add_1(year: int, month: int) -> tuple[int, int]:
+    if month == 12:
+        return year + 1, 1
+    return year, month + 1
+
+def next_wipe_datetime(now: datetime.datetime) -> datetime.datetime:
+    today = now.date()
+
+    # Build candidates: (this month first Thu, +14d) and (next month first Thu, +14d)
+    y, m = today.year, today.month
+    y2, m2 = month_add_1(y, m)
+
+    dates = [
+        first_thursday(y, m),
+        first_thursday(y, m) + datetime.timedelta(days=14),
+        first_thursday(y2, m2),
+        first_thursday(y2, m2) + datetime.timedelta(days=14),
+    ]
+
+    # Convert to datetimes at 20:00 and pick the next one strictly after "now"
+    candidates = [
+        datetime.datetime(d.year, d.month, d.day, WIPE_HOUR, WIPE_MINUTE)
+        for d in dates
+    ]
+
+    for dt in sorted(candidates):
+        if now < dt:   # if it's already 20:00 or later on wipe day, it moves to the next one
+            return dt
+
+    # Fallback (shouldn't happen with 2 months, but just in case)
+    y3, m3 = month_add_1(y2, m2)
+    d3 = first_thursday(y3, m3)
+    return datetime.datetime(d3.year, d3.month, d3.day, WIPE_HOUR, WIPE_MINUTE)
+
 async def _init_command_wipe_response(interaction: Interaction):
-    """The fucntion to send the next wipe day"""
-    # Respond in the console that the command has been ran
+    """The function to send the next wipe day (first Thu, then +14d, then next month first Thu, ...)"""
     print(f"> {interaction.guild} : {interaction.user} used the wipe command.")
 
     now = datetime.datetime.now()
-    today = datetime.date.today()
+    target_dt = next_wipe_datetime(now)
+    target_date_str = target_dt.strftime('%d.%m.%Y')
 
-    # Move to the first day of the next month
-    if today.month == 12:
-        next_month = datetime.date(today.year + 1, 1, 1)
-    else:
-        next_month = datetime.date(today.year, today.month + 1, 1)
-
-    # Calculate the first Thursday of next month
-    days_until_thursday = (3 - next_month.weekday()) % 7
-    next_first_thursday = next_month + datetime.timedelta(days=days_until_thursday)
-
-    # Calculate the first Thursday of this month
-    this_month = datetime.date(today.year, today.month, 1)
-    days_until_this_thursday = (3 - this_month.weekday()) % 7
-    this_first_thursday = this_month + datetime.timedelta(days=days_until_this_thursday)
-
-    # Today is the first Thursday and it is after 20:00 -> Next Month
-    if today == this_first_thursday and now.hour >= now.hour >= 20:
-        target = next_first_thursday
-    # We are before or today is the first Thursday before 20:00 -> This Month
-    elif today <= this_first_thursday and not (today == this_first_thursday and now.hour >= 20):
-        target = this_first_thursday
-    # Any other Scenario -> Next Month
-    else:
-        target = next_first_thursday
-
-    # Print Message
     await interaction.response.send_message("\n".join([
         f"Hey {interaction.user.mention},",
-        f"der nächste Force Wipe ist am {target.strftime('%d.%m.%Y')} ~ 20:00 Uhr",
-        f"the next force wipe is on {target.strftime('%d.%m.%Y')} ~ 08:00 PM"]))
+        f"der nächste Wipe ist am {target_date_str} ~ {target_dt.strftime('%H:%M')} Uhr",
+        f"the next wipe is on {target_date_str} ~ {target_dt.strftime('%I:%M %p')}",
+    ]))
 
 @statusloop.before_loop
 async def statusloop_before_loop():
